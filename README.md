@@ -64,14 +64,14 @@ the **application**, not in another reusable library:
 
 ```kotlin
 dependencies {
-    implementation("io.github.losewayy:compose-mica:<version>")
-    implementation("io.github.losewayy:compose-mica-glass:<version>")
+    implementation("io.github.losewayy:compose-mica:0.1.1")
+    implementation("io.github.losewayy:compose-mica-glass:0.1.1")
     runtimeOnly(compose.desktop.currentOs)
 }
 ```
 
-The published 0.1.0 metadata pins a Windows x64 runtime. Use a version built
-with the portable dependency declarations in this checkout. Windows wallpaper
+The published 0.1.0 metadata pins a Windows x64 runtime. Upgrade both dependencies to 0.1.1 and
+let the application select its runtime as above. No source changes are required. Windows wallpaper
 discovery remains Windows-only; other desktop systems can use the ambient or
 custom backdrop and the glass surfaces.
 
@@ -118,3 +118,10 @@ gradle :example:run
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Maintainers: **Windows wallpaper refresh** (Actions) verifies the native path on
+a disposable Windows runner. It sets two solid-color BMPs through Win32, keeps
+one Compose scene alive and checks that its rendered center changes from red
+to blue. The test restores the old wallpaper and uploads the two rendered
+frames and JUnit output. Normal local test runs skip this test. This checks the
+application layer, not DWM output or a physical display.

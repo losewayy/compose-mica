@@ -1,0 +1,36 @@
+name: Windows wallpaper refresh
+on:
+  workflow_dispatch:
+  push:
+    branches: [dot/wallpaper-and-portable-packages]
+    paths:
+      - '.github/workflows/windows-wallpaper.yml'
+      - 'mica/**'
+      - 'gradle.properties'
+permissions:
+  contents: read
+jobs:
+  native-wallpaper:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test native wallpaper refresh on this disposable runner
+        env:
+          MICA_NATIVE_WALLPAPER_TEST: '1'
+          MICA_WALLPAPER_EVIDENCE: ${{ runner.temp }}\wallpaper-evidence
+        run: .\gradlew.bat --no-daemon :mica:test :glass:test :example:classes
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-wallpaper-evidence
+          path: |
+            ${{ runner.temp }}/wallpaper-evidence/*.png
+            mica/build/test-results/test/*.xml
+          retention-days: 7

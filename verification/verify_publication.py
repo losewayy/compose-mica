@@ -12,7 +12,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.0.0-local-smoke"
+VERSION = next(line.partition("=")[2].strip() for line in
+               (ROOT / "gradle.properties").read_text().splitlines() if line.startswith("VERSION_NAME="))
 ARTIFACTS = ("compose-mica", "compose-mica-glass")
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 
@@ -62,7 +63,7 @@ def main():
                         ":glass:publishToMavenLocal"], cwd=ROOT, check=True)
         verify_metadata(repo)
         for pom_only in (False, True):
-            opts = [*launcher, f"-PsmokeRepo={repo}", f"-PpomOnly={str(pom_only).lower()}"]
+            opts = [*launcher, f"-PsmokeRepo={repo}", f"-PsmokeVersion={VERSION}", f"-PpomOnly={str(pom_only).lower()}"]
             # The Gradle consumer must work with .module metadata, and with only the local POM.
             subprocess.run([*opts, "verifyRuntimeGraph", "run"], cwd=consumer, check=True)
             # Resolve, but never execute, binaries targeted at another desktop.
