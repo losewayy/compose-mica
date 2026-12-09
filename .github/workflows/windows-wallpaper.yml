@@ -26,6 +26,19 @@ jobs:
           MICA_NATIVE_WALLPAPER_TEST: '1'
           MICA_WALLPAPER_EVIDENCE: ${{ runner.temp }}\wallpaper-evidence
         run: .\gradlew.bat --no-daemon :mica:test :glass:test :example:classes
+      - name: Require both captured frames and an executed native test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($color in 'red','blue') {
+            $file = Get-Item (Join-Path $env:RUNNER_TEMP "wallpaper-evidence/$color.png")
+            if ($file.Length -lt 1) { throw "Empty $color frame" }
+          }
+          [xml]$report = Get-Content -Raw 'mica/build/test-results/test/TEST-io.github.losewayy.mica.WindowsWallpaperIntegrationTest.xml'
+          if ($report.testsuite.tests -ne '1' -or $report.testsuite.skipped -ne '0' -or
+              $report.testsuite.failures -ne '0' -or $report.testsuite.errors -ne '0') {
+            throw 'Native integration test was skipped or failed'
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
