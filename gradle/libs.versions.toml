@@ -2,11 +2,14 @@
 kotlin = "2.4.10"
 compose = "1.12.0"
 coroutines = "1.10.2"
+jna = "5.17.0"
 backdrop = "2.0.1"
 shapes = "1.2.1"
 vanniktech = "0.37.0"
 
 [libraries]
+compose-foundation-desktop = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 backdrop-desktop = { module = "io.github.kyant0:backdrop-desktop", version.ref = "backdrop" }

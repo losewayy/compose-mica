@@ -14,7 +14,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.Win32Exception
+import com.sun.jna.platform.win32.WinError
+import com.sun.jna.platform.win32.WinReg
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 
 /**
  * System wallpaper access for building a *visual equivalent* of Windows Mica:
@@ -43,47 +49,44 @@ object SystemWallpaper {
 
     data class Info(val path: String, val style: Style)
 
-    /**
-     * Reads the system wallpaper configuration. On Windows this shells out to
-     * `reg query` (~50ms — call off the UI thread); non-Windows or unreadable
-     * returns null so callers can fall back to a plain surface.
-     *
-     * `WallpaperStyle`: 0=center 1=tile 2=stretch 6=fit 10=fill 22=span;
-     * `TileWallpaper=1` means tiled (style is usually still 0).
-     */
-    fun locate(): Info? {
-        if (!System.getProperty("os.name", "").lowercase().contains("win")) return null
+    internal val isWindows: Boolean
+        get() = System.getProperty("os.name", "").startsWith("Windows", ignoreCase = true)
+
+    private const val desktopKey = "Control Panel\\Desktop"
+
+    // Read Unicode values in-process. Polling must not launch a reg.exe every few seconds.
+    private fun desktopValue(name: String): String? = try {
+        Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, desktopKey, name)
+    } catch (e: Win32Exception) {
+        if (e.errorCode != WinError.ERROR_FILE_NOT_FOUND) throw e
+        null
+    }
+
+    internal fun readSelection(): WallpaperSelection<Style>? {
+        if (!isWindows) return null
         return try {
-            val output = ProcessBuilder(
-                "reg", "query", "HKCU\\Control Panel\\Desktop",
-                "/v", "Wallpaper",
-            ).redirectErrorStream(true).start().apply { waitFor() }
-                .inputStream.bufferedReader().readText()
-            val path = Regex("""Wallpaper\s+REG_\w+\s+(.+)\s*$""")
-                .find(output.trim().lines().lastOrNull { it.contains("Wallpaper") } ?: "")
-                ?.groupValues?.get(1)?.trim()
-            if (path.isNullOrBlank()) return null
-            val styleOut = ProcessBuilder(
-                "reg", "query", "HKCU\\Control Panel\\Desktop",
-                "/v", "WallpaperStyle",
-            ).redirectErrorStream(true).start().apply { waitFor() }
-                .inputStream.bufferedReader().readText()
-            val styleNum = Regex("""WallpaperStyle\s+REG_\w+\s+0x([0-9a-fA-F]+)""")
-                .find(styleOut)?.groupValues?.get(1)?.toInt(16) ?: 10
-            val style = when (styleNum) {
-                0 -> Style.CENTER
+            val path = desktopValue("Wallpaper") ?: return null
+            if (path.isBlank()) return WallpaperSelection.Empty
+            val style = when (desktopValue("WallpaperStyle")?.toIntOrNull()) {
+                0 -> if (desktopValue("TileWallpaper") == "1") Style.TILE else Style.CENTER
                 1 -> Style.TILE
                 2 -> Style.STRETCH
                 6 -> Style.FIT
-                10 -> Style.FILL
+                10, null -> Style.FILL
                 22 -> Style.SPAN
                 else -> Style.UNKNOWN
             }
-            if (File(path).isFile) Info(path, style) else null
-        } catch (error: Throwable) {
-            System.err.println("[compose-mica] wallpaper locate failed: " + error.message)
+            WallpaperSelection.Image(path, style)
+        } catch (_: RuntimeException) {
+            null // Access denied or an unexpected registry value type. Unavailable is not a request to discard an already visible wallpaper.
+        } catch (_: LinkageError) {
             null
         }
+    }
+
+    /** Current readable Windows wallpaper, or null when unavailable. Call off the UI thread. */
+    fun locate(): Info? = (readSelection() as? WallpaperSelection.Image)?.let { Info(it.path, it.style) }?.takeIf {
+        try { File(it.path).isFile } catch (_: SecurityException) { false }
     }
 
     /**
@@ -101,7 +104,7 @@ object SystemWallpaper {
 
     /**
      * A materialized full-screen wallpaper surface: decoded image + fill style +
-     * screen size. Produced once; moving the window only changes the crop offset.
+     * screen size. Moving the window only changes the crop offset.
      */
     data class Surface(
         val image: ImageBitmap,
@@ -173,21 +176,23 @@ fun MicaWallpaperLayer(
 }
 
 /**
- * Materializes the fake-Mica full-screen image: decodes the wallpaper file and
- * pairs it with fill style + screen size. Returns null on any failure so the
- * caller can fall back to a plain backdrop instead of showing a black window.
+ * Follows Windows wallpaper changes for as long as this composable is in the tree.
+ * Keeps the last good image during a failed read/decode. Null means no image yet,
+ * a confirmed empty wallpaper, or a desktop without Windows wallpaper support.
  */
 @Composable
 fun rememberSystemWallpaperSurface(): SystemWallpaper.Surface? {
     val surface by produceState<SystemWallpaper.Surface?>(null) {
-        val info = SystemWallpaper.locate() ?: return@produceState
-        val image = WallpaperImage.load(info.path)
-        if (image == null) {
-            System.err.println("[compose-mica] wallpaper decode failed: " + info.path)
-            return@produceState
+        if (!SystemWallpaper.isWindows) return@produceState
+        val watcher = WallpaperWatcher(
+            selection = SystemWallpaper::readSelection,
+            stamp = ::wallpaperStamp,
+            screenSize = SystemWallpaper::screenSizeDp,
+            decode = WallpaperImage::load,
+        )
+        watcher.changes().flowOn(Dispatchers.IO).collect { change ->
+            value = change.frame?.let { SystemWallpaper.Surface(it.image, it.style, it.width, it.height) }
         }
-        val (screenW, screenH) = SystemWallpaper.screenSizeDp()
-        value = SystemWallpaper.Surface(image = image, style = info.style, screenW = screenW, screenH = screenH)
     }
     return surface
 }
