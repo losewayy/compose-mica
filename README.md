@@ -6,7 +6,7 @@ crops it to wherever the window currently sits, so the window's base layer is
 tinted by the user's own desktop. On top of that it ships wallpaper-driven
 theming and a recipe layer for liquid-glass surfaces.
 
-No native code, no window-system hooks — everything is drawn inside Compose,
+No custom native renderer or window-system hooks — everything is drawn inside Compose,
 so it runs anywhere Skia does.
 
 ![Demo: wallpaper-derived backdrop, dragging a refractive liquid-glass card](docs/demo.gif)
@@ -22,8 +22,12 @@ so it runs anywhere Skia does.
 ## How it works
 
 - **Same signal source as the OS material.** The layer reads the actual
-  wallpaper file (`HKCU\Control Panel\Desktop\Wallpaper`) and honours the
-  user's fill style — change your wallpaper and the window changes with it.
+  wallpaper file (`HKCU\Control Panel\Desktop\Wallpaper`) and honours
+  center, stretch, fit, and fill placement. Tile and span currently use
+  a single-screen fill approximation. On Windows, an open window notices a new wallpaper,
+  style, or replacement of the image at the same path (changed file metadata)
+  on the next five-second poll. Registry reads use JNA in-process; probing and
+  decoding happen off the UI thread. An unchanged file is not decoded again.
 - **Screen-anchored.** The wallpaper is laid out in screen coordinates and the
   window shows the slice it covers; moving the window re-crops, it never
   re-blurs.
@@ -33,7 +37,9 @@ so it runs anywhere Skia does.
   (top strip → topbar, left strip → sidebar, bottom-center → composer) so
   chrome picks up the wallpaper's hue.
 - **Fails soft everywhere.** Non-Windows, no wallpaper set, unreadable file —
-  each step degrades to an ambient gradient, never a black window or a crash.
+  the demo uses an ambient gradient until a wallpaper is available. A failed
+  refresh keeps the last good image; explicitly switching to a solid desktop
+  clears it after two consecutive empty readings.
 
 ## What it is not
 
@@ -50,6 +56,28 @@ portable — the same code runs on any desktop OS.
   `backdrop` library (`io.github.kyant0:backdrop-desktop`): the refraction
   engine is theirs; our tier parameters, press-deformation formula and effect
   ordering follow their documented examples. Credited in [NOTICE](NOTICE).
+
+## Using the published libraries
+
+Both artifacts are JVM/Compose Desktop libraries. Declare the native runtime in
+the **application**, not in another reusable library:
+
+```kotlin
+dependencies {
+    implementation("io.github.losewayy:compose-mica:<version>")
+    implementation("io.github.losewayy:compose-mica-glass:<version>")
+    runtimeOnly(compose.desktop.currentOs)
+}
+```
+
+The published 0.1.0 metadata pins a Windows x64 runtime. Use a version built
+with the portable dependency declarations in this checkout. Windows wallpaper
+discovery remains Windows-only; other desktop systems can use the ambient or
+custom backdrop and the glass surfaces.
+
+For a release smoke test, run `python verification/verify_publication.py` with
+JDK 21 and Python 3. It publishes only to a temporary Maven repository, checks
+the POM and Gradle module metadata, and runs a separate consumer.
 
 ## Usage
 
